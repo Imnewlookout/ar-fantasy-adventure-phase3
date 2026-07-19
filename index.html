@@ -414,6 +414,39 @@
   </div>
 </div>
 
+<!-- Teaching Torch: first-fight coach -->
+<div class="modal" id="coachModal">
+  <div class="card" style="width:min(84vw,320px)">
+    <h2 id="coachTitle">How you fight</h2>
+    <div id="coachGlyph" style="width:54px;height:54px;margin:0 auto 10px;"></div>
+    <div id="coachBody" style="text-align:left;font-size:13px;color:var(--bone);line-height:1.6;margin-bottom:16px;"></div>
+    <button class="torchbtn" id="btnCoachOk">To battle</button>
+  </div>
+</div>
+
+<!-- Teaching Torch: ultimate unlocked prompt -->
+<div class="modal" id="ultModal">
+  <div class="card" style="width:min(84vw,320px)">
+    <h2>Power gathered</h2>
+    <div class="big" id="ultBig" style="font-family:'Cinzel',serif;font-weight:800;font-size:21px;color:var(--torch);margin-bottom:10px;"></div>
+    <p id="ultHow" style="font-size:13.5px;color:var(--bone);line-height:1.65;margin-bottom:16px;"></p>
+    <button class="torchbtn" id="btnUltOk">I am ready</button>
+  </div>
+</div>
+
+<!-- Grimoire -->
+<div class="modal" id="grimModal">
+  <div class="card" style="width:min(88vw,340px)">
+    <h2>Grimoire</h2>
+    <div id="grimBody" style="text-align:left;font-size:12.5px;color:var(--bone);line-height:1.6;margin-bottom:14px;"></div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button class="ghostbtn" id="btnChangeClass">Change calling — keep your gear</button>
+      <button class="ghostbtn" id="btnRebirth" style="border-color:rgba(200,64,42,.5);color:#e0937f;">Begin anew — forget everything</button>
+      <button class="torchbtn" id="btnGrimClose">Close the book</button>
+    </div>
+  </div>
+</div>
+
 <!-- Adventure Map -->
 <div id="mapScreen">
   <div id="mapHead">
@@ -440,7 +473,7 @@
     <div class="nm" id="huntName"></div>
     <div class="sk" id="huntSkulls"></div>
     <div class="bio" id="huntBiome"></div>
-    <p>Stand somewhere safe, then raise your torch. It knows you're here.</p>
+    <p>It has seen your torch — it comes to <b>you</b>. Stay on open public ground, away from roads, water, and windows. Then raise your blade.</p>
     <div style="display:flex;gap:8px;justify-content:center;">
       <button class="ghostbtn" id="btnHuntNo">Retreat</button>
       <button class="torchbtn" id="btnHuntYes">Fight</button>
@@ -462,7 +495,10 @@
   </div>
   <div id="invBar">
     <div id="invLabel">Pack — tap to equip</div>
-    <button class="ghostbtn" id="btnSellMode">Sell mode</button>
+    <div style="display:flex;gap:6px;">
+      <button class="ghostbtn" id="btnGrimoire">Grimoire</button>
+      <button class="ghostbtn" id="btnSellMode">Sell mode</button>
+    </div>
   </div>
   <div id="inv"></div>
 </div>
@@ -623,7 +659,7 @@ const SAVE_KEY = "arfa_save_v2";
 let state = {
   gold:0, kills:0, cls:null, level:1, xp:0,
   inventory:[], equipped:{ weapon:null, head:null, chest:null, offhand:null, trinket:null },
-  nextUid:1, claims:{}, echoes:[]
+  nextUid:1, claims:{}, echoes:[], tut:{}
 };
 (function load(){
   try{
@@ -1430,11 +1466,10 @@ function gainUlt(n){
   refreshUltBar();
   if (ultReady()){
     $("ultglow").classList.add("on");
-    showToast(({warrior:"Whirlwind ready — flick hard!",
-                rogue:"Lunge ready — thrust the blade!",
-                mage:"The sky listens — raise your torch!",
-                cleric:"The Rite is ready — turn to prayer."})[state.cls] || "Power gathered.");
     sfx.level(); buzz([20,30,20]);
+    if (!maybeShowUltPrompt()){
+      showToast((MOVES[state.cls] && MOVES[state.cls].ultShort) || "Power gathered.");
+    }
   }
 }
 function spendUlt(){
@@ -1591,7 +1626,7 @@ function anyOverlayOpen(){
 /* ================= ADVENTURE MAP ================= */
 const CELL = 0.0014;   // ~150m
 const BCELL = 0.006;   // ~660m biome cells
-const INTERACT_M = 45;
+const INTERACT_M = 100; // the monster sees your torch and comes to YOU — no need to reach its lair
 let lmap = null, playerMk = null, markerGroup = null, echoGroup = null;
 let fix = null, prevFix = null, spoofUntil = 0, watchId = null, mapWanted = false;
 
@@ -1732,6 +1767,10 @@ function rebuildMarkers(){
       className:"mk", iconSize:[48,54], iconAnchor:[24,27], html })});
     mk.on("click", ()=> onMarkerTap(c));
     mk.addTo(markerGroup);
+    // aggro ring: step inside and it comes to you
+    L.circle([c.lat, c.lng], { radius: INTERACT_M, color:"#e8c66a", weight:1,
+      opacity:.25, fillColor:"#e8c66a", fillOpacity:.04, dashArray:"4 6",
+      interactive:false }).addTo(markerGroup);
   }
   // battle echoes: your own past hunts, cell-approximate only
   state.echoes.forEach(e => {
@@ -1744,7 +1783,7 @@ function onMarkerTap(c){
   const d = haversine(fix, c);
   if (Date.now() < spoofUntil){ showMapToast("The realm distrusts sudden travel."); return; }
   if (fix.acc > 60){ showMapToast("Signal too hazy to strike true."); return; }
-  if (d > INTERACT_M){ showMapToast("Too far — " + Math.round(d) + "m away."); return; }
+  if (d > INTERACT_M){ showMapToast("Too far — " + Math.round(d) + "m. Step closer and it will come to you."); return; }
   if (fix.speed > 3){ showMapToast("Hold still to engage — and never near traffic."); return; }
   const biome = BIOMES[c.biomeKey];
   if (c.kind === "treasure"){
@@ -1805,6 +1844,88 @@ $("btnMapClose").addEventListener("click", ()=> $("mapScreen").classList.remove(
 $("btnRecenter").addEventListener("click", ()=>{ if (lmap && fix) lmap.setView([fix.lat, fix.lng], 17); });
 $("btnBagFromMap").addEventListener("click", ()=>{ refreshCharScreen(); $("charScreen").classList.add("open"); });
 
+/* ================= TEACHING TORCH (Phase 3.1) ================= */
+const MOVES = {
+  warrior:{
+    basic:"<b>Tap</b> to jab. <b>Swipe</b> to cleave — it needs a breath between swings.",
+    ult:"<b>Whirlwind:</b> when the gold bar is full, flick one hard, fast swipe across your foe. The world itself spins.",
+    ultShort:"Flick a hard swipe — the world spins." },
+  rogue:{
+    basic:"<b>Tap in rhythm</b> — the third strike of a chain always crits. Frantic tapping only glances.",
+    ult:"<b>Skewering Lunge:</b> when the gold bar is full, thrust the top of your phone sharply forward, like driving a dagger home.",
+    ultShort:"Thrust the phone forward — skewer it." },
+  mage:{
+    basic:"<b>Press and hold</b> to gather power, release to blast. Quick taps only spark.",
+    ult:"<b>Call of the Skies:</b> when the gold bar is full, raise your phone to the sky. Let the storm gather a moment — then level it at your foe.",
+    ultShort:"Raise the phone skyward, then level it." },
+  cleric:{
+    basic:"<b>Tap to smite</b> with a steady, prayer-like rhythm. Every fourth clean smite mends your wounds.",
+    ult:"<b>The Rite:</b> when the gold bar is full, turn your phone sideways and hold the prayer. It mends the living — and destroys the dead.",
+    ultShort:"Turn the phone sideways — pray." },
+};
+const PACING_NOTE = "Strike with rhythm. Wild flurries glance off, and hardened foes will raise a guard against them.";
+
+function showCoach(after){
+  const c = CLASSES[state.cls], m = MOVES[state.cls];
+  $("coachTitle").textContent = "How the " + c.name + " fights";
+  $("coachGlyph").innerHTML = c.glyph;
+  $("coachBody").innerHTML =
+    `<p style="margin-bottom:9px;">${m.basic}</p>
+     <p style="margin-bottom:9px;">${PACING_NOTE}</p>
+     <p style="color:var(--dim);">Clean strikes fill the <span style="color:var(--torch)">gold bar</span>. When it brims, your ultimate awakens — you'll be shown the way.</p>`;
+  $("coachModal").classList.add("open");
+  $("btnCoachOk").onclick = ()=>{
+    $("coachModal").classList.remove("open");
+    state.tut["coach_"+state.cls] = 1; save();
+    if (after) after();
+  };
+}
+function maybeShowUltPrompt(){
+  if (state.tut["ult_"+state.cls]) return false;
+  const m = MOVES[state.cls];
+  $("ultBig").textContent = ({warrior:"Whirlwind", rogue:"Skewering Lunge",
+    mage:"Call of the Skies", cleric:"The Rite"})[state.cls];
+  $("ultHow").innerHTML = m.ult;
+  if (mob.alive) clearTimers(); // the world holds its breath while you learn
+  $("ultModal").classList.add("open");
+  state.tut["ult_"+state.cls] = 1; save();
+  return true;
+}
+$("btnUltOk").addEventListener("click", ()=>{
+  $("ultModal").classList.remove("open");
+  if (mob.alive){ scheduleAttack(); if (mob.def.moves) scheduleMove(); }
+});
+
+function openGrimoire(){
+  const c = CLASSES[state.cls], m = MOVES[state.cls];
+  $("grimBody").innerHTML =
+    `<p style="font-family:'Cinzel',serif;color:var(--torch);font-weight:600;margin-bottom:6px;">The ${c.name}'s Art</p>
+     <p style="margin-bottom:8px;">${m.basic}</p>
+     <p style="margin-bottom:8px;">${m.ult}</p>
+     <p style="margin-bottom:8px;">${PACING_NOTE}</p>
+     <p style="color:var(--dim);">The Adventure Map seeds new foes and treasure each dawn. Step within a foe's golden ring and it will come to you — you never need to leave open, public ground.</p>`;
+  $("grimModal").classList.add("open");
+}
+$("btnGrimoire").addEventListener("click", openGrimoire);
+$("btnGrimClose").addEventListener("click", ()=> $("grimModal").classList.remove("open"));
+$("btnChangeClass").addEventListener("click", ()=>{
+  $("grimModal").classList.remove("open");
+  $("charScreen").classList.remove("open");
+  openClassPicker(); // gear, gold, and level remain
+});
+let rebirthArmed = false;
+$("btnRebirth").addEventListener("click", ()=>{
+  if (!rebirthArmed){
+    rebirthArmed = true;
+    $("btnRebirth").textContent = "Tap again — everything will be forgotten";
+    setTimeout(()=>{ rebirthArmed = false;
+      $("btnRebirth").textContent = "Begin anew — forget everything"; }, 3500);
+    return;
+  }
+  try{ localStorage.removeItem(SAVE_KEY); }catch(e){}
+  location.reload();
+});
+
 /* ================= CLASS PICK & BOOT ================= */
 function openClassPicker(){
   const row = $("classRow"); row.innerHTML = "";
@@ -1818,7 +1939,7 @@ function openClassPicker(){
       refreshPlayerBar();
       sfx.level();
       $("classModal").classList.remove("open");
-      setTimeout(openMap, 400);
+      setTimeout(()=> showCoach(openMap), 350);
     });
     row.appendChild(card);
   });
@@ -1838,7 +1959,11 @@ $("btnStart").addEventListener("click", async ()=>{
   await startCamera();
   initGyro();
   if (!state.cls) openClassPicker();
-  else { php = P().maxHP; refreshPlayerBar(); setTimeout(openMap, 600); }
+  else {
+    php = P().maxHP; refreshPlayerBar();
+    if (!state.tut["coach_"+state.cls]) setTimeout(()=> showCoach(openMap), 500);
+    else setTimeout(openMap, 600);
+  }
 });
 </script>
 </body>
